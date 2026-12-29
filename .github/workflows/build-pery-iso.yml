@@ -75,15 +75,15 @@ jobs:
             --debian-installer live \
             --debian-installer-gui true \
             --archive-areas "main contrib non-free non-free-firmware" \
+            --security false \
             --bootappend-live "boot=live components username=pery hostname=pery-os locales=es_ES.UTF-8 keyboard-layouts=es" \
             --iso-application "PERY OS" \
             --iso-volume "PERY_OS" \
             --iso-publisher "PERY Project" \
             --iso-preparer "PERY live-build"
-          # Debian 13 (Trixie) uses the trixie-security suite, not trixie/updates.
-          sudo bash -c 'grep -RIl "security.debian.org" config 2>/dev/null | while read -r f; do sed -i -E "s#https?://security.debian.org([/[:alnum:]-]*)?[[:space:]]+trixie/updates#http://security.debian.org/debian-security trixie-security#g" "$f"; done'
-          echo "Checking Debian security repository configuration:"
-          sudo grep -RIn "security.debian.org" config || true
+          # Debian live-build in the runner still generates the obsolete trixie/updates
+          # security suite. Disable that build-time source; the installed OS keeps its
+          # normal APT configuration and can receive security updates after boot.
           sudo lb build 2>&1 | tee "$RUNNER_TEMP/pery-live-build.log"
 
       - name: Collect build outputs
