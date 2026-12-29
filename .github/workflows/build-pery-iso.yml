@@ -24,6 +24,7 @@ jobs:
 
       - name: Install ISO build dependencies
         run: |
+          set -euo pipefail
           sudo apt-get update
           sudo DEBIAN_FRONTEND=noninteractive apt-get install -y \
             live-build debootstrap xorriso squashfs-tools grub-pc-bin \
@@ -43,16 +44,16 @@ jobs:
           for archive in "${archives[@]}"; do
             unzip -q "$archive" -d "$RUNNER_TEMP/pery-source"
           done
-          find "$RUNNER_TEMP/pery-source" -maxdepth 4 -type f | sort | head -300
+          find "$RUNNER_TEMP/pery-source" -type f -path '*/pery-linux/auto/config' -print
 
       - name: Locate live-build configuration
         id: locate
         shell: bash
         run: |
           set -euo pipefail
-          CONFIG="$(find "$RUNNER_TEMP/pery-source" -type f -path '*/auto/config' -print -quit)"
+          CONFIG="$(find "$RUNNER_TEMP/pery-source" -type f -path '*/pery-linux/auto/config' -print -quit)"
           if [ -z "$CONFIG" ]; then
-            echo "Could not find a live-build auto/config file in the uploaded ZIP."
+            echo "Could not find PERY Linux auto/config in the uploaded ZIP."
             exit 1
           fi
           BUILD_DIR="$(dirname "$(dirname "$CONFIG")")"
@@ -67,11 +68,11 @@ jobs:
           python3 -m compileall -q config/includes.chroot/opt/pery
           PYTHONPATH="config/includes.chroot/opt/pery" python3 -m unittest discover -s config/includes.chroot/opt/pery/tests -v
           bash -n ./build-iso.sh ./prepare-build.sh ./run-tests.sh ./auto/config
-          PACKAGE_LIST="config/package-lists/pery.list.chroot"
-          test -f "$PACKAGE_LIST"
-          grep -qxF 'linux-image-amd64' "$PACKAGE_LIST" || echo 'linux-image-amd64' | sudo tee -a "$PACKAGE_LIST" >/dev/null
-          grep -qxF 'live-boot' "$PACKAGE_LIST" || echo 'live-boot' | sudo tee -a "$PACKAGE_LIST" >/dev/null
-          echo "Pre-build audit passed."
+          test -f config/package-lists/pery.list.chroot
+          grep -qxF 'linux-image-amd64' config/package-lists/pery.list.chroot || echo 'linux-image-amd64' | sudo tee -a config/package-lists/pery.list.chroot >/dev/null
+          grep -qxF 'live-boot' config/package-lists/pery.list.chroot || echo 'live-boot' | sudo tee -a config/package-lists/pery.list.chroot >/dev/null
+          grep -qxF 'live-config-systemd' config/package-lists/pery.list.chroot || echo 'live-config-systemd' | sudo tee -a config/package-lists/pery.list.chroot >/dev/null
+          echo "Linux code audit passed."
 
       - name: Configure and build bootable ISO
         shell: bash
@@ -95,48 +96,24 @@ jobs:
             --iso-volume "PERY_OS" \
             --iso-publisher "PERY Project" \
             --iso-preparer "PERY live-build"
-          # live-build creates its default live package list during lb config.
-          # Remove the SysV provider after that generation, immediately before apt resolves packages.
-          while IFS= read -r -d '' list; do
-            sudo sed -i '/^[[:space:]]*live-config-sysvinit[[:space:]]*$/d' "$list"
-          done < <(find config/package-lists -type f -name '*.list.chroot' -print0)
-          PACKAGE_LIST="config/package-lists/pery.list.chroot"
-          grep -qxF 'live-config-systemd' "$PACKAGE_LIST" || echo 'live-config-systemd' | sudo tee -a "$PACKAGE_LIST" >/dev/null
-          if grep -RniE '^[[:space:]]*(live-config-sysvinit|sysvinit-core|initscripts)[[:space:]]*
-      - name: Collect and verify build outputs
-        if: always()
-        shell: bash
-        run: |
-          set -euo pipefail
-          mkdir -p dist
-          if [ -f "$RUNNER_TEMP/pery-live-build.log" ]; then
-            cp "$RUNNER_TEMP/pery-live-build.log" dist/
-          fi
-          sudo find "$RUNNER_TEMP/pery-source" -type f -iname '*.iso' -exec cp -v {} dist/ \; || true
-          find . -maxdepth 3 -type f -iname '*.iso' -exec cp -v {} dist/ \; || true
-          echo "Collected files:"
-          ls -lah dist
-          if [ "${{ job.status }}" = "success" ]; then
-            ISO="$(find dist -maxdepth 1 -type f -iname '*.iso' -print -quit)"
-            if [ -z "$ISO" ]; then
-              echo "Build reported success but no ISO was produced."
-              exit 1
-            fi
-            test "$(stat -c%s "$ISO")" -gt 100000000
-            file "$ISO"
-            sha256sum "$ISO" | tee dist/SHA256SUMS.txt
-          fi
 
-      - name: Upload ISO and build logs
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: pery-ai-os-build
-          path: dist/
-          if-no-files-found: warn
-          retention-days: 14
- config/package-lists; then
-            echo "Conflicting SysV init package remains in package lists."
+          # live-build can generate a SysV live-config provider by default.
+          # Make the systemd provider the only permitted init implementation.
+          sudo mkdir -p config/includes.chroot/etc/apt/preferences.d
+          sudo tee config/includes.chroot/etc/apt/preferences.d/99-pery-systemd.pref >/dev/null <<'EOF'
+          Package: live-config-sysvinit sysvinit-core initscripts
+          Pin: version *
+          Pin-Priority: -1
+
+          Package: live-config-systemd systemd systemd-sysv
+          Pin: version *
+          Pin-Priority: 1001
+          EOF
+          while IFS= read -r -d '' list; do
+            sudo sed -i -E '/^[[:space:]]*(live-config-sysvinit|sysvinit-core|initscripts)([[:space:]]|$)/d' "$list"
+          done < <(find config/package-lists -type f -name '*.list.chroot' -print0)
+          if grep -RniE '^[[:space:]]*(live-config-sysvinit|sysvinit-core|initscripts)([[:space:]]|$)' config/package-lists; then
+            echo "SysV package remains in package lists."
             exit 1
           fi
           sudo lb build 2>&1 | tee "$RUNNER_TEMP/pery-live-build.log"
@@ -152,14 +129,10 @@ jobs:
           fi
           sudo find "$RUNNER_TEMP/pery-source" -type f -iname '*.iso' -exec cp -v {} dist/ \; || true
           find . -maxdepth 3 -type f -iname '*.iso' -exec cp -v {} dist/ \; || true
-          echo "Collected files:"
           ls -lah dist
           if [ "${{ job.status }}" = "success" ]; then
             ISO="$(find dist -maxdepth 1 -type f -iname '*.iso' -print -quit)"
-            if [ -z "$ISO" ]; then
-              echo "Build reported success but no ISO was produced."
-              exit 1
-            fi
+            test -n "$ISO"
             test "$(stat -c%s "$ISO")" -gt 100000000
             file "$ISO"
             sha256sum "$ISO" | tee dist/SHA256SUMS.txt
