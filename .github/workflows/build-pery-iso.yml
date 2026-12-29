@@ -112,7 +112,6 @@ jobs:
           EOF
           sudo tee config/package-lists/live.list.chroot >/dev/null <<'EOF'
           live-boot
-          live-config
           live-config-systemd
           EOF
           while IFS= read -r -d '' list; do
