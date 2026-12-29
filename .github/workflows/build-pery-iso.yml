@@ -90,6 +90,7 @@ jobs:
             --apt-indices false \
             --linux-packages none \
             --initramfs live-boot \
+            --initsystem systemd \
             --security false \
             --bootappend-live "boot=live components username=pery hostname=pery-os locales=es_ES.UTF-8 keyboard-layouts=es" \
             --iso-application "PERY OS" \
@@ -100,16 +101,7 @@ jobs:
           # Force the systemd live-config provider in live-build's generated
           # package list. The generated live.list.chroot is the source of the
           # unwanted live-config-sysvinit dependency seen in previous runs.
-          sudo mkdir -p config/apt config/package-lists
-          sudo tee config/apt/preferences >/dev/null <<'EOF'
-          Package: live-config-sysvinit sysvinit-core initscripts
-          Pin: version *
-          Pin-Priority: -1
-
-          Package: live-config-systemd systemd systemd-sysv
-          Pin: version *
-          Pin-Priority: 1001
-          EOF
+          sudo mkdir -p config/package-lists
           sudo tee config/package-lists/live.list.chroot >/dev/null <<'EOF'
           live-boot
           live-config-systemd
