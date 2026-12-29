@@ -61,12 +61,25 @@ jobs:
           echo "build_dir=$BUILD_DIR" >> "$GITHUB_OUTPUT"
           echo "Using live-build directory: $BUILD_DIR"
 
-      - name: Build bootable ISO
+      - name: Configure and build bootable ISO
         shell: bash
         working-directory: ${{ steps.locate.outputs.build_dir }}
         run: |
           set -euo pipefail
-          sudo lb config
+          # Run the configuration explicitly without auto/config recursion.
+          sudo lb config noauto \
+            --mode debian \
+            --distribution trixie \
+            --architectures amd64 \
+            --binary-images iso-hybrid \
+            --debian-installer live \
+            --debian-installer-gui true \
+            --archive-areas "main contrib non-free non-free-firmware" \
+            --bootappend-live "boot=live components username=pery hostname=pery-os locales=es_ES.UTF-8 keyboard-layouts=es" \
+            --iso-application "PERY OS" \
+            --iso-volume "PERY_OS" \
+            --iso-publisher "PERY Project" \
+            --iso-preparer "PERY live-build"
           sudo lb build 2>&1 | tee "$RUNNER_TEMP/pery-live-build.log"
 
       - name: Collect build outputs
