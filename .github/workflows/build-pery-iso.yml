@@ -78,16 +78,6 @@ jobs:
         working-directory: ${{ steps.locate.outputs.build_dir }}
         run: |
           set -euo pipefail
-          # Trixie uses systemd: explicitly select its live-config integration.
-          while IFS= read -r -d '' list; do
-            sudo sed -i '/^[[:space:]]*live-config-sysvinit[[:space:]]*$/d' "$list"
-          done < <(find config/package-lists -type f -name '*.list.chroot' -print0)
-          PACKAGE_LIST="config/package-lists/pery.list.chroot"
-          grep -qxF 'live-config-systemd' "$PACKAGE_LIST" || echo 'live-config-systemd' | sudo tee -a "$PACKAGE_LIST" >/dev/null
-          if grep -RniE '^[[:space:]]*(live-config-sysvinit|sysvinit-core|initscripts)[[:space:]]*$' config/package-lists; then
-            echo "Conflicting SysV init package remains in package lists."
-            exit 1
-          fi
           sudo lb config noauto \
             --mode debian \
             --distribution trixie \
@@ -105,6 +95,50 @@ jobs:
             --iso-volume "PERY_OS" \
             --iso-publisher "PERY Project" \
             --iso-preparer "PERY live-build"
+          # live-build creates its default live package list during lb config.
+          # Remove the SysV provider after that generation, immediately before apt resolves packages.
+          while IFS= read -r -d '' list; do
+            sudo sed -i '/^[[:space:]]*live-config-sysvinit[[:space:]]*$/d' "$list"
+          done < <(find config/package-lists -type f -name '*.list.chroot' -print0)
+          PACKAGE_LIST="config/package-lists/pery.list.chroot"
+          grep -qxF 'live-config-systemd' "$PACKAGE_LIST" || echo 'live-config-systemd' | sudo tee -a "$PACKAGE_LIST" >/dev/null
+          if grep -RniE '^[[:space:]]*(live-config-sysvinit|sysvinit-core|initscripts)[[:space:]]*
+      - name: Collect and verify build outputs
+        if: always()
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          if [ -f "$RUNNER_TEMP/pery-live-build.log" ]; then
+            cp "$RUNNER_TEMP/pery-live-build.log" dist/
+          fi
+          sudo find "$RUNNER_TEMP/pery-source" -type f -iname '*.iso' -exec cp -v {} dist/ \; || true
+          find . -maxdepth 3 -type f -iname '*.iso' -exec cp -v {} dist/ \; || true
+          echo "Collected files:"
+          ls -lah dist
+          if [ "${{ job.status }}" = "success" ]; then
+            ISO="$(find dist -maxdepth 1 -type f -iname '*.iso' -print -quit)"
+            if [ -z "$ISO" ]; then
+              echo "Build reported success but no ISO was produced."
+              exit 1
+            fi
+            test "$(stat -c%s "$ISO")" -gt 100000000
+            file "$ISO"
+            sha256sum "$ISO" | tee dist/SHA256SUMS.txt
+          fi
+
+      - name: Upload ISO and build logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: pery-ai-os-build
+          path: dist/
+          if-no-files-found: warn
+          retention-days: 14
+ config/package-lists; then
+            echo "Conflicting SysV init package remains in package lists."
+            exit 1
+          fi
           sudo lb build 2>&1 | tee "$RUNNER_TEMP/pery-live-build.log"
 
       - name: Collect and verify build outputs
