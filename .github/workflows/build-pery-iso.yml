@@ -97,10 +97,11 @@ jobs:
             --iso-publisher "PERY Project" \
             --iso-preparer "PERY live-build"
 
-          # live-build can generate a SysV live-config provider by default.
-          # Make the systemd provider the only permitted init implementation.
-          sudo mkdir -p config/includes.chroot/etc/apt/preferences.d
-          sudo tee config/includes.chroot/etc/apt/preferences.d/99-pery-systemd.pref >/dev/null <<'EOF'
+          # Force the systemd live-config provider in live-build's generated
+          # package list. The generated live.list.chroot is the source of the
+          # unwanted live-config-sysvinit dependency seen in previous runs.
+          sudo mkdir -p config/apt config/package-lists
+          sudo tee config/apt/preferences >/dev/null <<'EOF'
           Package: live-config-sysvinit sysvinit-core initscripts
           Pin: version *
           Pin-Priority: -1
@@ -109,6 +110,11 @@ jobs:
           Pin: version *
           Pin-Priority: 1001
           EOF
+          sudo tee config/package-lists/live.list.chroot >/dev/null <<'EOF'
+          live-boot
+          live-config
+          live-config-systemd
+          EOF
           while IFS= read -r -d '' list; do
             sudo sed -i -E '/^[[:space:]]*(live-config-sysvinit|sysvinit-core|initscripts)([[:space:]]|$)/d' "$list"
           done < <(find config/package-lists -type f -name '*.list.chroot' -print0)
@@ -116,6 +122,8 @@ jobs:
             echo "SysV package remains in package lists."
             exit 1
           fi
+          echo "Effective live package list:"
+          cat config/package-lists/live.list.chroot
           sudo lb build 2>&1 | tee "$RUNNER_TEMP/pery-live-build.log"
 
       - name: Collect and verify build outputs
