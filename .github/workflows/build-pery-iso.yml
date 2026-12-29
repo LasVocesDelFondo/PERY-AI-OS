@@ -88,6 +88,8 @@ jobs:
             --debian-installer-gui true \
             --archive-areas "main contrib non-free non-free-firmware" \
             --apt-indices false \
+            --linux-packages none \
+            --initramfs live-boot \
             --security false \
             --bootappend-live "boot=live components username=pery hostname=pery-os locales=es_ES.UTF-8 keyboard-layouts=es" \
             --iso-application "PERY OS" \
