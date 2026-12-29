@@ -60,6 +60,20 @@ jobs:
           echo "build_dir=$BUILD_DIR" >> "$GITHUB_OUTPUT"
           echo "Using live-build directory: $BUILD_DIR"
 
+      - name: Audit Linux project before building
+        shell: bash
+        working-directory: ${{ steps.locate.outputs.build_dir }}
+        run: |
+          set -euo pipefail
+          bash ./run-tests.sh
+          python3 -m compileall -q config/includes.chroot/opt/pery
+          bash -n ./build-iso.sh ./prepare-build.sh ./run-tests.sh ./auto/config
+          PACKAGE_LIST="config/package-lists/pery.list.chroot"
+          test -f "$PACKAGE_LIST"
+          grep -qxF 'linux-image-amd64' "$PACKAGE_LIST" || echo 'linux-image-amd64' | sudo tee -a "$PACKAGE_LIST" >/dev/null
+          grep -qxF 'live-boot' "$PACKAGE_LIST" || { echo 'live-boot' | sudo tee -a "$PACKAGE_LIST" >/dev/null; }
+          echo "Pre-build audit passed; kernel package explicitly selected."
+
       - name: Configure and build bootable ISO
         shell: bash
         working-directory: ${{ steps.locate.outputs.build_dir }}
