@@ -103,6 +103,7 @@ jobs:
           sudo tee config/package-lists/live.list.chroot >/dev/null <<'EOF'
           live-boot
           live-config-systemd
+          isolinux
           EOF
           while IFS= read -r -d '' list; do
             sudo sed -i -E '/^[[:space:]]*(live-config-sysvinit|sysvinit-core|initscripts)([[:space:]]|$)/d' "$list"
