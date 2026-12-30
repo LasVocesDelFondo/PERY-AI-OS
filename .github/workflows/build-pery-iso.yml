@@ -115,22 +115,16 @@ jobs:
           echo "Effective live package list:"
           cat config/package-lists/live.list.chroot
 
-          # live-build's syslinux binary stage expects these files under
-          # /root/isolinux inside the target chroot. Install the package and
-          # stage the exact BIOS assets there before that stage runs.
-          sudo mkdir -p config/hooks/normal
-          sudo tee config/hooks/normal/9999-pery-isolinux.hook.chroot >/dev/null <<'HOOK'
-          #!/bin/sh
-          set -eu
-          apt-get update
-          DEBIAN_FRONTEND=noninteractive apt-get install -y isolinux syslinux-common
-          mkdir -p /root/isolinux
-          cp /usr/lib/ISOLINUX/isolinux.bin /root/isolinux/isolinux.bin
-          cp /usr/lib/syslinux/modules/bios/vesamenu.c32 /root/isolinux/vesamenu.c32
-          test -s /root/isolinux/isolinux.bin
-          test -s /root/isolinux/vesamenu.c32
-          HOOK
-          sudo chmod 0755 config/hooks/normal/9999-pery-isolinux.hook.chroot
+          # live-build's syslinux binary stage expects these exact BIOS
+          # assets at /root/isolinux inside the target chroot. A chroot hook
+          # runs too early (before lb_binary_syslinux), so stage them as
+          # chroot includes instead.
+          sudo mkdir -p config/includes.chroot/root/isolinux
+          sudo cp /usr/lib/ISOLINUX/isolinux.bin config/includes.chroot/root/isolinux/isolinux.bin
+          sudo cp /usr/lib/syslinux/modules/bios/vesamenu.c32 config/includes.chroot/root/isolinux/vesamenu.c32
+          sudo test -s config/includes.chroot/root/isolinux/isolinux.bin
+          sudo test -s config/includes.chroot/root/isolinux/vesamenu.c32
+          ls -l config/includes.chroot/root/isolinux/
           sudo lb build 2>&1 | tee "$RUNNER_TEMP/pery-live-build.log"
 
       - name: Collect and verify build outputs
